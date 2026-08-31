@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>출석 응모권 추첨 룰렛</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>출석 응모권 추첨<span class="dot">.</span></h1>
+  <p>출석 내역 CSV를 올리면 주간 출석을 집계해 응모권을 만들고, 슬롯 릴로 당첨자를 뽑습니다.</p>
+</header>
+
+<!-- ===== 1. CSV 업로드 ===== -->
+<section>
+  <div class="sec-head">
+    <span class="step">1</span><h2>출석 내역 CSV 업로드</h2>
+    <span class="hint">파일은 브라우저 안에서만 처리되며 어디에도 전송되지 않습니다</span>
+  </div>
+
+  <div id="drop" tabindex="0" role="button" aria-label="CSV 파일 선택">
+    <div class="big">CSV 파일을 끌어다 놓거나 클릭해서 선택하세요</div>
+    <div class="sub">UTF-8 · EUC-KR(CP949) 인코딩 자동 인식</div>
+  </div>
+  <input type="file" id="file" accept=".csv,text/csv" hidden>
+
+  <div id="fileInfo"></div>
+  <div id="fileErr"></div>
+
+  <div class="fmt">
+    지원 형식 — 첫 줄은 헤더, 5번째 컬럼(<b>출석 날짜</b>)은 공백·세미콜론·파이프·쉼표 중 어떤 것으로 구분해도 인식합니다.
+    <code>아이디,8월 출석일수,누적 출석,최근 출석일,출석 날짜
+jmh1003,7,7,2026-08-23,2026-08-10 2026-08-11 2026-08-13</code>
+  </div>
+</section>
+
+<!-- ===== 2. 집계 ===== -->
+<section>
+  <div class="sec-head">
+    <span class="step">2</span><h2>주간 출석 집계 &amp; 응모권 산정</h2>
+    <span class="hint">월~금 5일 기준</span>
+  </div>
+
+  <div class="weeknav">
+    <button id="prevWeek" type="button">◀ 이전 주</button>
+    <div class="range"><span id="weekLabel">-</span><small id="weekSub">-</small></div>
+    <button id="nextWeek" type="button">다음 주 ▶</button>
+    <button id="thisWeek" class="ghost" type="button">이번 주</button>
+  </div>
+
+  <div class="rules" id="rules"></div>
+  <div class="note">
+    주간 출석일수(월~금)가 위 조건과 <b>정확히 일치</b>할 때 해당 장수를 지급합니다. 값은 자유롭게 바꿀 수 있습니다.
+  </div>
+
+  <div class="stats">
+    <div class="stat"><div class="v" id="stTotal">0</div><div class="k">CSV 전체 인원</div></div>
+    <div class="stat"><div class="v" id="stAttend">0</div><div class="k">해당 주 출석자</div></div>
+    <div class="stat"><div class="v" id="stTarget">0</div><div class="k">추첨 대상자</div></div>
+    <div class="stat"><div class="v hl" id="stTicket">0</div><div class="k">총 응모권</div></div>
+  </div>
+
+  <div class="tablebox">
+    <table>
+      <thead><tr>
+        <th>아이디</th><th>월화수목금</th><th>주간 출석</th><th>응모권</th><th>해당 주 출석일</th>
+      </tr></thead>
+      <tbody id="tbody"><tr><td colspan="5" class="empty">CSV를 업로드하면 집계 결과가 표시됩니다.</td></tr></tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ===== 3. 룰렛 ===== -->
+<section>
+  <div class="sec-head">
+    <span class="step">3</span><h2>응모권 추첨 슬롯</h2>
+    <span class="hint">응모권 1장 = 릴 1칸 · 중복 당첨 없음</span>
+  </div>
+
+  <div class="drawarea">
+    <div class="reelwrap">
+      <div class="reel">
+        <div class="reel-strip" id="reelStrip"></div>
+        <div class="reel-fade"></div>
+        <div class="reel-window"></div>
+        <div class="reel-empty" id="reelEmpty">응모권이 없습니다</div>
+      </div>
+    </div>
+    <div class="spinside">
+      <div id="result">
+        <div class="lbl">당첨자</div>
+        <div class="who" id="resultWho">준비 중</div>
+      </div>
+      <button id="spinBtn" class="primary" type="button" disabled>추첨 시작</button>
+      <div class="btnrow" style="margin-top:8px;">
+        <button id="undoBtn" type="button" disabled>마지막 당첨 취소</button>
+        <button id="resetBtn" type="button" disabled>추첨 초기화</button>
+      </div>
+      <div class="poolinfo" id="poolInfo">남은 응모권 0장 · 남은 대상자 0명</div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== 4. 당첨자 ===== -->
+<section>
+  <div class="sec-head">
+    <span class="step">4</span><h2>당첨자 확인</h2>
+    <button id="dlBtn" class="ghost" type="button" disabled style="margin-left:auto;">당첨자 CSV 저장</button>
+  </div>
+  <ol class="winners" id="winnerList"></ol>
+  <div class="empty" id="winnerEmpty">아직 당첨자가 없습니다.</div>
+</section>
+
+</div>
+
+<script>
+"use strict";
+
+/* =========================================================
+   상태
+   ========================================================= */
+var people = [];        // CSV 원본: {id, dates:{'YYYY-MM-DD':true}}
+var weekStart = null;   // 현재 보고 있는 주의 월요일 (Date)
+var rows = [];          // 현재 주 집계 결과: {id, days[5], count, tickets}
+var pool = [];          // 남은 응모권 배열(아이디가 장수만큼 반복해서 들어감)
+var winners = [];       // [{id, tickets, at}]
+var spinning = false;
+
+var DAY_NAMES = ["월","화","수","목","금"];
+
+/* 릴 치수 — 화면 폭에 따라 CSS에서 달라지므로 하드코딩하지 않고 DOM에서 실측한다 */
+var ROW_H      = 72;   // 한 칸 높이(px) — measureReel()이 갱신
+var CENTER_OFF = 144;  // 당첨창 상단 오프셋(px) — measureReel()이 갱신
+var START_IDX  = 2;    // 정지 상태에서 당첨창에 놓일 칸
+
+var MIN_TRAVEL = 70;   // 최소로 스쳐 지나갈 칸 수
+var MAX_ROWS   = 400;  // DOM 과다 생성 방지 상한
+
+var stripItems  = [];  // 현재 릴에 그려진 아이디 순서
+var stripLoops  = 0;   // 응모권 목록을 몇 바퀴 반복해 붙였는지
+var stripPos    = 0;   // 현재 translateY 값
+var stripCenter = 0;   // 지금 당첨창에 놓인 칸 번호
+
+/* =========================================================
+   유틸
+   ========================================================= */
+function $(id){ return document.getElementById(id); }
+
+// 암호학적 난수로 0 이상 n 미만 정수 (모듈로 편향 제거)
+function randInt(n){
+  if(n <= 0) return 0;
+  var buf = new Uint32Array(1);
+  var limit = Math.floor(4294967296 / n) * n;
+  var v;
+  do { crypto.getRandomValues(buf); v = buf[0]; } while (v >= limit);
+  return v % n;
+}
+
+function pad2(n){ return n < 10 ? "0" + n : "" + n; }
+function ymd(d){ return d.getFullYear() + "-" + pad2(d.getMonth()+1) + "-" + pad2(d.getDate()); }
+function addDays(d, n){ var x = new Date(d.getTime()); x.setDate(x.getDate() + n); return x; }
+
+// 해당 날짜가 속한 주의 월요일
+function mondayOf(d){
+  var x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  var w = x.getDay();                    // 0=일 ~ 6=토
+  var diff = (w === 0) ? -6 : (1 - w);   // 일요일이면 지난 월요일로
+  x.setDate(x.getDate() + diff);
+  return x;
+}
+
+/* =========================================================
+   CSV 읽기
+   ========================================================= */
+// UTF-8 우선, 실패하면 EUC-KR(CP949)로 재해석
+function decodeBuffer(buf){
+  try {
+    return new TextDecoder("utf-8", {fatal:true}).decode(buf);
+  } catch(e){
+    try { return new TextDecoder("euc-kr").decode(buf); }
+    catch(e2){ return new TextDecoder("utf-8").decode(buf); }
+  }
+}
+
+// 'YYYY-MM-DD' / 'YYYY.M.D' / 'YYYY/M/D' 형태를 정규화
+function normalizeDate(tok){
+  var m = tok.match(/(\d{4})\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{1,2})/);
+  if(!m) return null;
+  return m[1] + "-" + pad2(parseInt(m[2],10)) + "-" + pad2(parseInt(m[3],10));
+}
+
+function parseCSV(text){
+  text = text.replace(/^﻿/, "");                // BOM 제거
+  var lines = text.split(/\r\n|\n|\r/);
+  var out = [];
+  var seen = Object.create(null);
+
+  for(var i = 0; i < lines.length; i++){
+    var line = lines[i].trim();
+    if(!line) continue;
+
+    var cols = line.split(",");
+    var id = (cols[0] || "").trim().replace(/^"|"$/g, "");
+    if(!id) continue;
+    if(i === 0 && /아이디|id/i.test(id)) continue;     // 헤더 건너뛰기
+
+    // 5번째 컬럼부터 끝까지를 날짜 영역으로 보고, 어떤 구분자든 토큰화
+    var rest = cols.slice(4).join(",");
+    var tokens = rest.split(/[\s,;|]+/);
+    var dates = Object.create(null);
+    for(var j = 0; j < tokens.length; j++){
+      var d = normalizeDate(tokens[j]);
+      if(d) dates[d] = true;
+    }
+
+    if(seen[id]){                                      // 같은 아이디가 여러 줄이면 합침
+      var prev = seen[id];
+      for(var k in dates) prev.dates[k] = true;
+    } else {
+      var rec = {id:id, dates:dates};
+      seen[id] = rec;
+      out.push(rec);
+    }
+  }
+  return out;
+}
+
+/* =========================================================
+   집계
+   ========================================================= */
+function getRules(){
+  var r = [];
+  for(var d = 1; d <= 5; d++){
+    var el = $("rule" + d);
+    var v = parseInt(el.value, 10);
+    r[d] = (isNaN(v) || v < 0) ? 0 : v;
+  }
+  r[0] = 0;
+  return r;
+}
+
+function recalc(){
+  var rules = getRules();
+  var weekDates = [];
+  for(var i = 0; i < 5; i++) weekDates.push(ymd(addDays(weekStart, i)));
+
+  rows = [];
+  for(var p = 0; p < people.length; p++){
+    var person = people[p];
+    var days = [], count = 0;
+    for(var d = 0; d < 5; d++){
+      var on = !!person.dates[weekDates[d]];
+      days.push(on);
+      if(on) count++;
+    }
+    rows.push({
+      id: person.id,
+      days: days,
+      count: count,
+      tickets: rules[count] || 0
+    });
+  }
+
+  // 응모권 많은 순 → 출석일 많은 순 → 아이디 순
+  rows.sort(function(a,b){
+    if(b.tickets !== a.tickets) return b.tickets - a.tickets;
+    if(b.count !== a.count) return b.count - a.count;
+    return a.id.localeCompare(b.id, "ko");
+  });
+
+  resetDraw();      // 집계가 바뀌면 추첨은 처음부터
+  renderWeek();
+  renderStats();
+  renderTable();
+}
+
+/* =========================================================
+   렌더링
+   ========================================================= */
+function renderWeek(){
+  var end = addDays(weekStart, 4);
+  $("weekLabel").textContent = ymd(weekStart) + " ~ " + ymd(end);
+
+  var thisMon = mondayOf(new Date());
+  var diff = Math.round((weekStart - thisMon) / 86400000 / 7);
+  var sub = "월요일 ~ 금요일";
+  if(diff === 0) sub += " · 이번 주";
+  else if(diff === -1) sub += " · 지난 주";
+  else if(diff < 0) sub += " · " + (-diff) + "주 전";
+  else sub += " · " + diff + "주 후";
+  $("weekSub").textContent = sub;
+}
+
+function renderStats(){
+  var attend = 0, target = 0, tickets = 0;
+  for(var i = 0; i < rows.length; i++){
+    if(rows[i].count > 0) attend++;
+    if(rows[i].tickets > 0){ target++; tickets += rows[i].tickets; }
+  }
+  $("stTotal").textContent = people.length;
+  $("stAttend").textContent = attend;
+  $("stTarget").textContent = target;
+  $("stTicket").textContent = tickets;
+}
+
+function renderTable(){
+  var tb = $("tbody");
+  tb.innerHTML = "";
+
+  if(rows.length === 0){
+    tb.innerHTML = '<tr><td colspan="5" class="empty">CSV를 업로드하면 집계 결과가 표시됩니다.</td></tr>';
+    return;
+  }
+
+  var wonIds = Object.create(null);
+  for(var w = 0; w < winners.length; w++) wonIds[winners[w].id] = true;
+
+  var frag = document.createDocumentFragment();
+  for(var i = 0; i < rows.length; i++){
+    var r = rows[i];
+    var tr = document.createElement("tr");
+    var cls = [];
+    if(r.tickets === 0) cls.push("zero");
+    if(wonIds[r.id]) cls.push("out");
+    tr.className = cls.join(" ");
+
+    // 아이디
+    var td1 = document.createElement("td");
+    td1.textContent = r.id;
+    tr.appendChild(td1);
+
+    // 요일 칩
+    var td2 = document.createElement("td");
+    var box = document.createElement("div");
+    box.className = "days";
+    for(var d = 0; d < 5; d++){
+      var chip = document.createElement("span");
+      chip.className = "day" + (r.days[d] ? " on" : "");
+      chip.textContent = DAY_NAMES[d];
+      box.appendChild(chip);
+    }
+    td2.appendChild(box);
+    tr.appendChild(td2);
+
+    // 출석일수
+    var td3 = document.createElement("td");
+    td3.textContent = r.count + "일";
+    tr.appendChild(td3);
+
+    // 응모권
+    var td4 = document.createElement("td");
+    td4.className = "tk" + (r.tickets === 0 ? " n0" : "");
+    td4.textContent = r.tickets + "장";
+    tr.appendChild(td4);
+
+    // 실제 출석 날짜
+    var td5 = document.createElement("td");
+    td5.className = "dates-cell";
+    var list = [];
+    for(var d2 = 0; d2 < 5; d2++){
+      if(r.days[d2]) list.push(ymd(addDays(weekStart, d2)).slice(5));
+    }
+    td5.textContent = list.length ? list.join(", ") : "-";
+    tr.appendChild(td5);
+
+    frag.appendChild(tr);
+  }
+  tb.appendChild(frag);
+}
+
+function renderPool(){
+  var uniq = Object.create(null), n = 0;
+  for(var i = 0; i < pool.length; i++){
+    if(!uniq[pool[i]]){ uniq[pool[i]] = true; n++; }
+  }
+  $("poolInfo").textContent = "남은 응모권 " + pool.length + "장 · 남은 대상자 " + n + "명";
+  $("spinBtn").disabled = spinning || pool.length === 0;
+  $("resetBtn").disabled = spinning || winners.length === 0;
+  $("undoBtn").disabled  = spinning || winners.length === 0;
+  $("dlBtn").disabled    = winners.length === 0;
+}
+
+function renderWinners(){
+  var ol = $("winnerList");
+  ol.innerHTML = "";
+  $("winnerEmpty").style.display = winners.length ? "none" : "block";
+
+  for(var i = 0; i < winners.length; i++){
+    var li = document.createElement("li");
+    var id = document.createElement("span");
+    id.className = "id";
+    id.textContent = winners[i].id;
+    var meta = document.createElement("span");
+    meta.className = "meta";
+    meta.textContent = "응모권 " + winners[i].tickets + "장 · " + winners[i].at;
+    li.appendChild(id);
+    li.appendChild(meta);
+    ol.appendChild(li);
+  }
+}
+
+/* =========================================================
+   슬롯 릴 렌더링
+   ========================================================= */
+var strip  = $("reelStrip");
+var reelWin = document.querySelector(".reel-window");
+
+/* 실제 렌더된 칸 높이와 당첨창 위치를 읽어온다.
+   반응형으로 CSS 값이 바뀌어도 정렬이 어긋나지 않게 하기 위함 */
+function measureReel(){
+  var first = strip.firstElementChild;
+  if(first && first.offsetHeight) ROW_H = first.offsetHeight;
+  CENTER_OFF = reelWin.offsetTop;
+  START_IDX = Math.round(CENTER_OFF / ROW_H);
+}
+
+// i번째 칸이 당첨창에 정확히 들어오도록 하는 translateY 값
+function offsetFor(i){ return CENTER_OFF - i * ROW_H; }
+
+function setStrip(y){
+  stripPos = y;
+  strip.style.transform = "translateY(" + y + "px)";
+}
+
+// i번째 칸을 당첨창에 맞춰 세운다
+function centerOn(i){
+  stripCenter = i;
+  setStrip(offsetFor(i));
+}
+
+// 남은 응모권 기준으로 아이디별 보유 장수 집계
+function ticketMapOfPool(){
+  var m = Object.create(null);
+  for(var i = 0; i < pool.length; i++) m[pool[i]] = (m[pool[i]] || 0) + 1;
+  return m;
+}
+
+// 남은 응모권 목록을 여러 바퀴 이어 붙여 긴 띠를 만든다
+function buildStrip(){
+  var n = pool.length;
+  strip.innerHTML = "";
+  strip.style.filter = "none";
+  stripItems = [];
+  stripLoops = 0;
+
+  $("reelEmpty").style.display = n ? "none" : "grid";
+  $("reelEmpty").textContent = winners.length ? "남은 응모권이 없습니다" : "응모권이 없습니다";
+
+  if(n === 0){ setStrip(0); return; }
+
+  // 충분히 오래 흐르도록 반복 횟수 결정 (단, DOM 상한 안에서)
+  var loops = Math.max(3, Math.ceil((MIN_TRAVEL + ROW_H) / n) + 1);
+  var maxLoops = Math.max(2, Math.floor(MAX_ROWS / n));
+  if(loops > maxLoops) loops = maxLoops;
+  stripLoops = loops;
+
+  var tk = ticketMapOfPool();
+  var frag = document.createDocumentFragment();
+
+  for(var l = 0; l < loops; l++){
+    for(var i = 0; i < n; i++){
+      var id = pool[i];
+      stripItems.push(id);
+
+      var row = document.createElement("div");
+      row.className = "reel-row";
+
+      var nameEl = document.createElement("span");
+      nameEl.className = "rid";
+      nameEl.textContent = id;
+      row.appendChild(nameEl);
+
+      // 응모권을 2장 이상 가진 사람은 릴에 여러 번 등장하므로 배지로 표시
+      if(tk[id] > 1){
+        var badge = document.createElement("span");
+        badge.className = "rtk";
+        badge.textContent = "응모권 " + tk[id] + "장";
+        row.appendChild(badge);
+      }
+      frag.appendChild(row);
+    }
+  }
+  strip.appendChild(frag);
+  measureReel();                 // 칸이 그려진 뒤에 실측
+  centerOn(START_IDX);
+}
+
+/* =========================================================
+   추첨
+   ========================================================= */
+function shufflePool(){
+  // Fisher-Yates — 같은 아이디의 조각이 붙어 있지 않도록 섞음
+  for(var i = pool.length - 1; i > 0; i--){
+    var k = randInt(i + 1);
+    var tmp = pool[i]; pool[i] = pool[k]; pool[k] = tmp;
+  }
+}
+
+function buildPool(){
+  pool = [];
+  for(var i = 0; i < rows.length; i++){
+    for(var t = 0; t < rows[i].tickets; t++) pool.push(rows[i].id);
+  }
+  shufflePool();
+}
+
+function resetDraw(){
+  winners = [];
+  spinning = false;
+  buildPool();
+  buildStrip();
+  $("resultWho").textContent = pool.length ? "추첨 대기" : "준비 중";
+  $("resultWho").className = "who";
+  renderPool();
+  renderWinners();
+}
+
+var DUR_SPIN = 4200;   // 감속 구간
+var DUR_BACK = 520;    // 되튀김 구간
+var OVERSHOOT = 0.42;  // 목표를 몇 칸 지나쳤다 돌아올지
+
+function spin(){
+  if(spinning || pool.length === 0) return;
+
+  buildStrip();          // 남은 응모권으로 릴을 새로 구성
+  spinning = true;
+  renderPool();
+  $("resultWho").textContent = "추첨 중...";
+  $("resultWho").className = "who";
+
+  var n = pool.length;
+  var idx = randInt(n);                          // 당첨 결정(암호학적 난수)
+  var winnerId = pool[idx];
+
+  // 마지막 바퀴의 해당 칸이 당첨창에 오도록 목표 위치 역산
+  var targetIdx = (stripLoops - 1) * n + idx;
+  var finalY = offsetFor(targetIdx);
+  var overY  = finalY - ROW_H * OVERSHOOT;       // 살짝 더 위로 지나침
+  var fromY  = stripPos;
+
+  var t0 = performance.now();
+  var lastBlur = -1;
+
+  function frame(now){
+    var el = now - t0;
+
+    if(el < DUR_SPIN){
+      // 1단계 — 빠르게 흐르다 감속
+      var t = el / DUR_SPIN;
+      var e = 1 - Math.pow(1 - t, 4);            // easeOutQuart
+      setStrip(fromY + (overY - fromY) * e);
+
+      // 속도가 빠를수록 세로 잔상(블러)을 강하게, 0.5px 단위로만 갱신
+      var b = Math.round((1 - e) * 2.4 * 2) / 2;
+      if(b !== lastBlur){
+        strip.style.filter = (b >= 0.5) ? "blur(" + b + "px)" : "none";
+        lastBlur = b;
+      }
+      requestAnimationFrame(frame);
+
+    } else if(el < DUR_SPIN + DUR_BACK){
+      // 2단계 — 지나친 만큼 되돌아와 자리 잡음
+      var t2 = (el - DUR_SPIN) / DUR_BACK;
+      var e2 = 1 - Math.pow(1 - t2, 3);          // easeOutCubic
+      setStrip(overY + (finalY - overY) * e2);
+      if(lastBlur !== 0){ strip.style.filter = "none"; lastBlur = 0; }
+      requestAnimationFrame(frame);
+
+    } else {
+      // 3단계 — 정확히 정렬하고 당첨 칸 강조
+      centerOn(targetIdx);
+      strip.style.filter = "none";
+      var row = strip.children[targetIdx];
+      if(row) row.className = "reel-row hit";
+      finish(winnerId);
+    }
+  }
+  requestAnimationFrame(frame);
+}
+
+function finish(winnerId){
+  // 중복 당첨 없음 — 해당 아이디의 응모권을 모두 제거
+  var used = 0;
+  var next = [];
+  for(var i = 0; i < pool.length; i++){
+    if(pool[i] === winnerId) used++;
+    else next.push(pool[i]);
+  }
+  pool = next;
+
+  var now = new Date();
+  winners.push({
+    id: winnerId,
+    tickets: used,
+    at: pad2(now.getHours()) + ":" + pad2(now.getMinutes()) + ":" + pad2(now.getSeconds())
+  });
+
+  spinning = false;
+  $("resultWho").textContent = winnerId;
+  $("resultWho").className = "who win";
+  // 릴은 다시 그리지 않는다 — 당첨 칸이 창에 남아 있어야 하므로 다음 추첨 때 재구성
+  renderPool();
+  renderWinners();
+  renderTable();
+}
+
+function undoLast(){
+  if(spinning || winners.length === 0) return;
+  var last = winners.pop();
+  for(var i = 0; i < last.tickets; i++) pool.push(last.id);
+  shufflePool();
+  $("resultWho").textContent = winners.length ? winners[winners.length-1].id : "추첨 대기";
+  $("resultWho").className = "who";
+  buildStrip();
+  renderPool();
+  renderWinners();
+  renderTable();
+}
+
+function downloadWinners(){
+  if(winners.length === 0) return;
+  var lines = ["순위,아이디,사용 응모권,추첨 시각"];
+  for(var i = 0; i < winners.length; i++){
+    var w = winners[i];
+    lines.push((i+1) + ',"' + w.id.replace(/"/g,'""') + '",' + w.tickets + "," + w.at);
+  }
+  // 엑셀에서 한글이 깨지지 않도록 BOM 추가
+  var blob = new Blob(["﻿" + lines.join("\r\n")], {type:"text/csv;charset=utf-8;"});
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "당첨자_" + ymd(weekStart) + ".csv";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(a.href);
+}
+
+/* =========================================================
+   파일 입력
+   ========================================================= */
+function showErr(msg){
+  $("fileErr").style.display = "block";
+  $("fileErr").textContent = "✕ " + msg;
+}
+
+function handleFile(f){
+  if(!f) return;
+  $("fileErr").style.display = "none";
+  $("fileInfo").style.display = "none";
+
+  var fr = new FileReader();
+  fr.onload = function(){
+    var text;
+    try { text = decodeBuffer(fr.result); }
+    catch(e){ showErr("파일을 읽을 수 없습니다: " + e.message); return; }
+
+    var parsed;
+    try { parsed = parseCSV(text); }
+    catch(e2){ showErr("CSV 형식을 해석하지 못했습니다: " + e2.message); return; }
+
+    if(parsed.length === 0){
+      showErr("데이터 행을 찾지 못했습니다.\n첫 컬럼이 아이디, 5번째 컬럼이 출석 날짜인지 확인해 주세요.");
+      return;
+    }
+
+    people = parsed;
+
+    var withDate = 0;
+    for(var i = 0; i < people.length; i++){
+      for(var k in people[i].dates){ withDate++; break; }
+    }
+
+    $("fileInfo").style.display = "block";
+    $("fileInfo").textContent = "✓ " + f.name + " — " + people.length + "명 (출석 기록 있는 인원 " + withDate + "명)";
+
+    weekStart = mondayOf(new Date());
+    recalc();
+  };
+  fr.onerror = function(){ showErr("파일 읽기에 실패했습니다."); };
+  fr.readAsArrayBuffer(f);
+}
+
+/* =========================================================
+   초기화 / 이벤트 연결
+   ========================================================= */
+(function init(){
+  // 응모권 규칙 UI (기본값: 3일 정확히 1장, 5일 정확히 2장)
+  var DEFAULTS = {1:0, 2:0, 3:1, 4:0, 5:2};
+  var box = $("rules");
+  for(var d = 1; d <= 5; d++){
+    var div = document.createElement("div");
+    div.className = "rule";
+    div.innerHTML = '<label>출석 ' + d + '일</label>' +
+                    '<input type="number" id="rule' + d + '" min="0" max="99" value="' + DEFAULTS[d] + '">' +
+                    '<label>장</label>';
+    box.appendChild(div);
+  }
+  for(var d2 = 1; d2 <= 5; d2++){
+    $("rule" + d2).addEventListener("input", function(){ if(people.length) recalc(); });
+  }
+
+  weekStart = mondayOf(new Date());
+  renderWeek();
+  buildStrip();
+  renderPool();
+
+  // 업로드
+  var drop = $("drop"), fileInput = $("file");
+  drop.addEventListener("click", function(){ fileInput.click(); });
+  drop.addEventListener("keydown", function(e){
+    if(e.key === "Enter" || e.key === " "){ e.preventDefault(); fileInput.click(); }
+  });
+  fileInput.addEventListener("change", function(){ handleFile(fileInput.files[0]); fileInput.value = ""; });
+
+  ["dragenter","dragover"].forEach(function(ev){
+    drop.addEventListener(ev, function(e){ e.preventDefault(); drop.classList.add("over"); });
+  });
+  ["dragleave","drop"].forEach(function(ev){
+    drop.addEventListener(ev, function(e){ e.preventDefault(); drop.classList.remove("over"); });
+  });
+  drop.addEventListener("drop", function(e){
+    if(e.dataTransfer.files && e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+  });
+
+  // 주차 이동
+  $("prevWeek").addEventListener("click", function(){ weekStart = addDays(weekStart, -7); if(people.length) recalc(); else renderWeek(); });
+  $("nextWeek").addEventListener("click", function(){ weekStart = addDays(weekStart,  7); if(people.length) recalc(); else renderWeek(); });
+  $("thisWeek").addEventListener("click", function(){ weekStart = mondayOf(new Date());   if(people.length) recalc(); else renderWeek(); });
+
+  // 추첨
+  $("spinBtn").addEventListener("click", spin);
+  $("undoBtn").addEventListener("click", undoLast);
+  $("resetBtn").addEventListener("click", function(){
+    if(spinning) return;
+    if(confirm("당첨자 기록을 모두 지우고 처음부터 다시 추첨할까요?")) resetDraw();
+  });
+  $("dlBtn").addEventListener("click", downloadWinners);
+
+  // 화면 폭이 바뀌면 칸 높이가 달라지므로 다시 실측해 정렬을 맞춘다
+  window.addEventListener("resize", function(){
+    if(spinning || !strip.firstElementChild) return;
+    measureReel();
+    setStrip(offsetFor(stripCenter));
+  });
+})();
+</script>
+</body>
+</html>
