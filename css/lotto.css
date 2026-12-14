@@ -1,0 +1,114 @@
+/* =========================================================
+   퀴즈 응모권 로또 추첨 - 전용 스타일시트
+   공통 스타일(style.css)을 먼저 불러온 뒤 이 파일로 추가·덮어쓰기 한다
+   ========================================================= */
+
+/* ===== 팀 필터 칩 ===== */
+.teams{ display:flex; gap:6px; flex-wrap:wrap; margin-top:14px; }
+.team-chip{
+  font-size:12px; font-weight:600;
+  background:var(--panel-2);
+  border:1px solid var(--line);
+  border-radius:20px;
+  padding:4px 11px;
+  color:var(--muted);
+}
+.team-chip b{ color:var(--accent-dark); margin-left:4px; }
+
+/* ===== 참여자 표 ===== */
+td.num{ font-family:Consolas,Menlo,monospace; color:var(--muted); font-size:12.5px; }
+td.team{ color:var(--muted); font-size:12.5px; }
+
+/* ===== 슬롯 릴: 이름 옆에 팀 표시 ===== */
+.reel-row .rteam{
+  flex:none;
+  font-size:13px; font-weight:600;
+  color:var(--muted);
+}
+
+/* ===== 결과 영역: 당첨자 팀·사번 ===== */
+#result .sub{ font-size:13px; color:var(--muted); margin-top:2px; min-height:20px; }
+
+/* ===== 당첨자 목록: 이름 옆 보조 정보 ===== */
+ol.winners li .info{ font-size:12.5px; color:var(--muted); }
+
+/* ===== 등수 설정 ===== */
+.rank-btns{ margin-top:12px; }
+.rank-btns button{ flex:0 0 auto; }
+.rule input:disabled{ background:var(--panel-2); color:var(--muted); cursor:not-allowed; }
+
+/* ===== 당첨자 목록: 목록 순번 대신 실제 등수 표시 ===== */
+/* style.css의 순번 배지·순번 기준 메달 색을 덮어쓴다 */
+ol.winners.ranked li::before{
+  content:attr(data-rank) "등";
+  background:var(--accent);
+  color:#fff;
+}
+ol.winners.ranked li.r1::before{ background:linear-gradient(135deg,#ffd24d,#e0980a); color:#4a3400; }
+ol.winners.ranked li.r2::before{ background:linear-gradient(135deg,#dcdcdc,#a8a8a8); color:#3a3a3a; }
+ol.winners.ranked li.r3::before{ background:linear-gradient(135deg,#e0a877,#bf7f3f); color:#3d2400; }
+
+/* ===== 왕관 아이콘 ===== */
+/* 결과 칸 */
+.crown-slot{ display:none; margin:0 auto 4px; }
+.crown-slot svg{ width:64px; height:52px; display:block; margin:0 auto; animation:pop .5s ease-out; }
+
+/* 당첨자 목록 */
+ol.winners li .wcrown{ flex:none; display:inline-flex; }
+ol.winners li .wcrown svg{ width:30px; height:24px; }
+
+/* ===== 당첨 축하 팝업 ===== */
+.modal{
+  position:fixed; inset:0; z-index:100;
+  display:grid; place-items:center;
+  padding:18px;
+  background:rgba(15,31,69,.45);
+  animation:fadein .2s ease-out;
+}
+.modal[hidden]{ display:none; }
+
+.modal-box{
+  width:100%; max-width:420px;
+  background:var(--panel);
+  border:1px solid var(--line-2);
+  border-top:6px solid var(--accent);
+  border-radius:18px;
+  padding:28px 24px 22px;
+  text-align:center;
+  box-shadow:0 18px 50px rgba(0,30,100,.28);
+  animation:pop .45s ease-out;
+}
+/* 등수별 윗선 색상 */
+.modal-box.tier1{ border-top-color:#e0980a; }
+.modal-box.tier2{ border-top-color:#a8a8a8; }
+.modal-box.tier3{ border-top-color:#bf7f3f; }
+.modal-box.tier0{ border-top-color:#8f8f8f; }
+
+.modal-crown svg{
+  width:150px; height:122px;
+  display:block; margin:0 auto 10px;
+  filter:drop-shadow(0 6px 10px rgba(0,0,0,.15));
+  animation:crownup .7s ease-out;
+}
+.modal-name{ font-size:30px; font-weight:800; color:var(--text); word-break:break-all; }
+.modal-team{ font-size:14px; color:var(--muted); margin-top:2px; min-height:20px; }
+.modal-msg{
+  margin:16px 0 20px;
+  font-size:20px; font-weight:800;
+  color:var(--accent-dark);
+}
+.modal-box button{ width:100%; padding:12px; font-size:15px; }
+
+@keyframes fadein{ from{ opacity:0; } to{ opacity:1; } }
+@keyframes crownup{
+  0%{ transform:translateY(-30px) scale(.5) rotate(-12deg); opacity:0; }
+  60%{ transform:translateY(4px) scale(1.08) rotate(4deg); opacity:1; }
+  100%{ transform:translateY(0) scale(1) rotate(0); }
+}
+
+/* ===== 반응형 ===== */
+@media (max-width:640px){
+  .reel-row .rteam{ display:none; }   /* 좁은 화면에서는 이름만 표시 */
+  .modal-crown svg{ width:120px; height:98px; }
+  .modal-name{ font-size:25px; }
+}
